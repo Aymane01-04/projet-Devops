@@ -34,6 +34,7 @@ import type {
 import type {
   MarketPredictionRecord,
   MarketPredictionStatus,
+  SavedMarketPrediction,
 } from './types/market-prediction.types';
 import {
   PREDICTION_DIRECTIONS,
@@ -224,7 +225,7 @@ export class PredictionsService {
     const analyses = await this.loadAnalyses(windows);
     const configSnapshot = JSON.parse(JSON.stringify(this.config)) as Record<string, unknown>;
 
-    const saved: MarketPredictionRecord[] = [];
+    const saved: SavedMarketPrediction[] = [];
     for (const window of windows) {
       const prediction = generateSessionPrediction(window.session, analyses, {
         referenceDate: referenceDay,
@@ -243,6 +244,7 @@ export class PredictionsService {
       generatedAt: now.toISOString(),
       referenceDate: referenceDay.toISOString(),
       predictions: saved.map(toPublicMarketPrediction),
+      outcomes: saved.map((record) => record.outcome),
     };
   }
 

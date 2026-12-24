@@ -21,6 +21,10 @@ export const MARKET_PREDICTION_STATUSES = [
   'SUPERSEDED',
 ] as const;
 export type MarketPredictionStatus = (typeof MARKET_PREDICTION_STATUSES)[number];
+export type PredictionPersistenceOutcome = 'INSERTED' | 'REUSED';
+export type SavedMarketPrediction = MarketPredictionRecord & {
+  readonly outcome: PredictionPersistenceOutcome;
+};
 
 /** A stored prediction, mapped back to camelCase domain fields. */
 export type MarketPredictionRecord = {

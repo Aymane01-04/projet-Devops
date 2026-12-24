@@ -1,15 +1,9 @@
-import { ArrowRight, PlugZap, ShieldCheck, Sparkles, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowRight, PlugZap, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { DataStatus } from '../../data/dashboard';
 import { formatUtcDateTime } from '../../lib/format';
-import { DataStatusBadge } from './Badges';
+import { DataStatusBadge, type DataStatus } from './Badges';
 
 const STATUS_CONFIG: Record<DataStatus, { icon: LucideIcon; title: string; message: string }> = {
-  DEMO: {
-    icon: Sparkles,
-    title: 'Mode démonstration',
-    message: 'Les indicateurs, actualités et événements affichés sont des exemples statiques. Aucune donnée de marché réelle n’est connectée.',
-  },
   REAL: {
     icon: ShieldCheck,
     title: 'Données réelles',

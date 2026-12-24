@@ -93,7 +93,12 @@ export type ProviderRunResult = {
   errors: number;
   httpStatus?: number;
   message?: string;
+  technicalCode?: string;
+  durationMs?: number;
+  attempts?: number;
 };
+
+export type PublicProviderRunResult = Omit<ProviderRunResult, 'technicalCode' | 'durationMs' | 'attempts'>;
 
 export type SyncTotals = {
   fetched: number;
@@ -112,6 +117,10 @@ export type SyncResult = {
   providers: ProviderRunResult[];
   totals: SyncTotals;
   message: string;
+};
+
+export type PublicSyncResult = Omit<SyncResult, 'providers'> & {
+  providers: PublicProviderRunResult[];
 };
 
 export type SyncRunRow = {

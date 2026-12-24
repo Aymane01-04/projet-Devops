@@ -21,10 +21,14 @@ export type ProviderFetchResult = {
   articles: ProviderArticle[];
   httpStatus?: number;
   message?: string;
+  technicalCode?: string;
+  durationMs?: number;
+  attempts?: number;
 };
 
 export interface NewsProvider {
   readonly name: NewsProviderName;
+  readonly hostname: string;
   readonly configured: boolean;
   fetchNews(): Promise<ProviderFetchResult>;
 }

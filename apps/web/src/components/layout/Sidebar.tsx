@@ -34,7 +34,7 @@ export default function Sidebar({ user, onNavigate }: { user: AuthUser; onNaviga
       <div className="sidebar-bottom">
         <div className="status-card">
           <div className="status-title"><span className="pulse" /> SYSTÈMES OPÉRATIONNELS</div>
-          <p>Sources de données en mode démonstration.</p>
+          <p>Prix, actualités et prédictions connectés aux sources réelles.</p>
           <NavLink className="status-link" to="/system-health" onClick={onNavigate}>Voir l'état des services <span aria-hidden="true">→</span></NavLink>
         </div>
         <div className="profile"><div className="avatar">{initials}</div><div><b>{user.fullName}</b><small>{user.email}</small></div><ChevronDown size={15} /></div>

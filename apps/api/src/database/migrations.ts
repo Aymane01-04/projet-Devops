@@ -235,4 +235,133 @@ export const MIGRATIONS: Migration[] = [
           CHECK (diversity::text NOT IN ('NaN', 'Infinity', '-Infinity'));
     `,
   },
+  {
+    id: '007_create_economic_calendar',
+    sql: `
+      CREATE TABLE IF NOT EXISTS economic_events (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        external_id VARCHAR(191),
+        provider VARCHAR(40),
+        event_name TEXT NOT NULL,
+        country_code CHAR(2),
+        currency CHAR(3),
+        category VARCHAR(48),
+        impact VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN'
+          CHECK (impact IN ('LOW', 'MEDIUM', 'HIGH', 'UNKNOWN')),
+        event_datetime_utc TIMESTAMPTZ,
+        event_timezone VARCHAR(64),
+        event_local_datetime TIMESTAMP,
+        actual_value NUMERIC(18,6),
+        forecast_value NUMERIC(18,6),
+        previous_value NUMERIC(18,6),
+        revised_previous_value NUMERIC(18,6),
+        actual_value_text VARCHAR(64),
+        forecast_value_text VARCHAR(64),
+        previous_value_text VARCHAR(64),
+        revised_previous_value_text VARCHAR(64),
+        unit VARCHAR(32),
+        status VARCHAR(16) NOT NULL DEFAULT 'SCHEDULED'
+          CHECK (status IN ('SCHEDULED', 'RELEASED', 'CANCELLED', 'UNKNOWN')),
+        source_url TEXT,
+        raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_published_at TIMESTAMPTZ,
+        provider_updated_at TIMESTAMPTZ,
+        first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_synced_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT economic_events_country_code_iso2
+          CHECK (country_code IS NULL OR country_code ~ '^[A-Z]{2}$'),
+        CONSTRAINT economic_events_currency_iso3
+          CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$')
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_economic_events_provider_external_id
+        ON economic_events (provider, external_id)
+        WHERE provider IS NOT NULL AND external_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_economic_events_event_datetime_utc
+        ON economic_events (event_datetime_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_country_datetime
+        ON economic_events (country_code, event_datetime_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_currency_datetime
+        ON economic_events (currency, event_datetime_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_impact_datetime
+        ON economic_events (impact, event_datetime_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_status_datetime
+        ON economic_events (status, event_datetime_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_category
+        ON economic_events (category);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_provider
+        ON economic_events (provider);
+      CREATE INDEX IF NOT EXISTS idx_economic_events_last_seen_at
+        ON economic_events (last_seen_at DESC);
+
+      CREATE TABLE IF NOT EXISTS economic_calendar_sync_runs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        provider VARCHAR(40),
+        trigger_type VARCHAR(16) NOT NULL
+          CHECK (trigger_type IN ('STARTUP', 'SCHEDULED', 'MANUAL')),
+        status VARCHAR(16) NOT NULL
+          CHECK (status IN ('RUNNING', 'SUCCESS', 'PARTIAL', 'SKIPPED', 'FAILED')),
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        completed_at TIMESTAMPTZ,
+        duration_ms INTEGER CHECK (duration_ms IS NULL OR duration_ms >= 0),
+        fetched_count INTEGER NOT NULL DEFAULT 0 CHECK (fetched_count >= 0),
+        inserted_count INTEGER NOT NULL DEFAULT 0 CHECK (inserted_count >= 0),
+        updated_count INTEGER NOT NULL DEFAULT 0 CHECK (updated_count >= 0),
+        unchanged_count INTEGER NOT NULL DEFAULT 0 CHECK (unchanged_count >= 0),
+        failed_count INTEGER NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+        error_message TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT economic_calendar_sync_runs_completed_after_start
+          CHECK (completed_at IS NULL OR completed_at >= started_at)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_economic_calendar_sync_runs_started_at
+        ON economic_calendar_sync_runs (started_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_calendar_sync_runs_status
+        ON economic_calendar_sync_runs (status);
+      CREATE INDEX IF NOT EXISTS idx_economic_calendar_sync_runs_provider
+        ON economic_calendar_sync_runs (provider);
+
+      CREATE TABLE IF NOT EXISTS economic_event_revisions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        event_id UUID NOT NULL REFERENCES economic_events(id) ON DELETE CASCADE,
+        provider VARCHAR(40),
+        external_id VARCHAR(191),
+        revision_type VARCHAR(32) NOT NULL
+          CHECK (revision_type IN ('CREATE', 'INGESTED', 'VALUE_UPDATE', 'SCHEDULE_UPDATE', 'STATUS_UPDATE', 'IMPACT_UPDATE', 'ACTUAL_RELEASED', 'REVISION', 'CANCELLED', 'UNKNOWN')),
+        changed_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
+        previous_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+        new_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_updated_at TIMESTAMPTZ,
+        detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sync_run_id UUID,
+        raw_data JSONB NOT NULL DEFAULT '{}'::jsonb
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_economic_event_revisions_event_detected
+        ON economic_event_revisions (event_id, detected_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_economic_event_revisions_provider_external_id
+        ON economic_event_revisions (provider, external_id);
+
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint
+          WHERE conname = 'fk_economic_event_revisions_sync_run'
+        ) THEN
+          ALTER TABLE economic_event_revisions
+            ADD CONSTRAINT fk_economic_event_revisions_sync_run
+            FOREIGN KEY (sync_run_id)
+            REFERENCES economic_calendar_sync_runs(id)
+            ON DELETE SET NULL;
+        END IF;
+      END
+      $$;
+    `,
+  },
 ];

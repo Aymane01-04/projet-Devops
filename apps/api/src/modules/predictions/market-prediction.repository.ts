@@ -17,6 +17,8 @@ import {
   type MarketPredictionPage,
   type MarketPredictionRecord,
   type MarketPredictionStatus,
+  type PredictionPersistenceOutcome,
+  type SavedMarketPrediction,
   type SaveMarketPredictionInput,
 } from './types/market-prediction.types';
 
@@ -191,6 +193,17 @@ function mapPrediction(row: Record<string, unknown>): MarketPredictionRecord {
   };
 }
 
+function withPersistenceOutcome(
+  record: MarketPredictionRecord,
+  outcome: PredictionPersistenceOutcome,
+): SavedMarketPrediction {
+  return Object.defineProperty(record, 'outcome', {
+    value: outcome,
+    enumerable: false,
+    configurable: true,
+  }) as SavedMarketPrediction;
+}
+
 /**
  * Deterministic default idempotency key: one prediction per engine version,
  * session and reference instant. Callers may override it explicitly.
@@ -214,7 +227,7 @@ export class MarketPredictionRepository {
   async save(
     input: SaveMarketPredictionInput,
     executor?: Queryable,
-  ): Promise<MarketPredictionRecord> {
+  ): Promise<SavedMarketPrediction> {
     if (!input || !input.prediction) {
       throw new TypeError('prediction est obligatoire.');
     }
@@ -343,14 +356,14 @@ export class MarketPredictionRepository {
 
     const insertedRow = result.rows[0] as Record<string, unknown> | undefined;
     if (insertedRow) {
-      return mapPrediction(insertedRow);
+      return withPersistenceOutcome(mapPrediction(insertedRow), 'INSERTED');
     }
 
     const existing = await this.findByIdempotencyKey(idempotencyKey, executor);
     if (!existing) {
       throw new Error('Conflit d’idempotence: aucune prédiction existante retrouvée.');
     }
-    return existing;
+    return withPersistenceOutcome(existing, 'REUSED');
   }
 
   async findById(id: string, executor?: Queryable): Promise<MarketPredictionRecord | null> {

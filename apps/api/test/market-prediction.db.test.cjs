@@ -264,6 +264,7 @@ test('gère les conflits d’idempotence sans créer de doublons', async () => {
   await withTransaction(async ({ repo, client }) => {
     const prediction = basePrediction();
     const first = await repo.save({ prediction });
+    assert.equal(first.outcome, 'INSERTED');
 
     assert.equal(
       first.idempotencyKey,
@@ -276,6 +277,7 @@ test('gère les conflits d’idempotence sans créer de doublons', async () => {
     assert.equal(await countByKey(client, first.idempotencyKey), 1);
 
     const second = await repo.save({ prediction });
+    assert.equal(second.outcome, 'REUSED');
     assert.equal(second.id, first.id);
     assert.equal(await countByKey(client, first.idempotencyKey), 1);
 
@@ -288,6 +290,7 @@ test('gère les conflits d’idempotence sans créer de doublons', async () => {
       config: { tentative: 2 },
       idempotencyKey: first.idempotencyKey,
     });
+    assert.equal(repeated.outcome, 'REUSED');
     assert.deepEqual(repeated, first);
     assert.equal(repeated.explanation, first.explanation);
     assert.equal(repeated.referenceDate, first.referenceDate);
@@ -308,6 +311,33 @@ test('gère les conflits d’idempotence sans créer de doublons', async () => {
     const total = await client.query('SELECT COUNT(*)::int AS total FROM market_predictions');
     assert.equal(total.rows[0].total, 3);
   });
+});
+
+test('insertions concurrentes avec la même clé : une seule ligne, INSERTED puis REUSED', async () => {
+  const prediction = basePrediction();
+  const key = buildPredictionIdempotencyKey({
+    engineVersion: prediction.engineVersion,
+    session: prediction.session,
+    referenceDate: prediction.referenceDate,
+  });
+  const repo = new MarketPredictionRepository(pool);
+  try {
+    const results = await Promise.all([
+      repo.save({ prediction }),
+      repo.save({ prediction }),
+      repo.save({ prediction }),
+    ]);
+    assert.equal(results.filter((r) => r.outcome === 'INSERTED').length, 1);
+    assert.equal(results.filter((r) => r.outcome === 'REUSED').length, 2);
+    assert.equal(new Set(results.map((r) => r.id)).size, 1);
+    const rows = await pool.query(
+      'SELECT COUNT(*)::int AS total FROM market_predictions WHERE idempotency_key = $1',
+      [key],
+    );
+    assert.equal(rows.rows[0].total, 1);
+  } finally {
+    await pool.query('DELETE FROM market_predictions WHERE idempotency_key = $1', [key]);
+  }
 });
 
 test('refuse les valeurs invalides via les contraintes et validations', async () => {

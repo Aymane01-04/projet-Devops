@@ -1,30 +1,31 @@
-﻿import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, CalendarDays, FileText, Globe2, Newspaper, RefreshCw, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+﻿import { useEffect, useState } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  CalendarDays,
+  FileText,
+  Globe2,
+  Newspaper,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AuthUser } from '../authTypes';
-import {
-  DASHBOARD_PERIODS,
-  buildDemoSnapshot,
-  type DashboardPeriod,
-  type DashboardSnapshot,
-  type Trend,
-} from '../data/dashboard';
-import {
-  fetchNews,
-  fetchNewsStats,
-  type NewsArticle,
-  type NewsCategory,
-  type NewsStats,
-} from '../api/news';
+import { fetchNews, fetchNewsStats, type NewsArticle, type NewsCategory, type NewsStats } from '../api/news';
+import { fetchXauUsdPrice, type XauUsdPriceQuote } from '../api/marketPrice';
 import { fetchLatestPredictions, type PublicMarketPrediction } from '../api/predictions';
 import { readAccessToken } from '../api/session';
+import EconomicCalendarWidget from '../components/calendar/EconomicCalendarWidget';
 import DataStatusBanner from '../components/dashboard/DataStatusBanner';
+import GoldPriceCard from '../components/dashboard/GoldPriceCard';
 import MetricCard from '../components/dashboard/MetricCard';
 import SessionPredictionCard from '../components/dashboard/SessionPredictionCard';
+import { DataStatusBadge, TrendBadge, type DataStatus, type Trend } from '../components/dashboard/Badges';
 import NewsFeedItem from '../components/news/NewsFeedItem';
-import EconomicEventItem from '../components/dashboard/EconomicEventItem';
 import PanelState from '../components/dashboard/PanelState';
-import { DataStatusBadge, ImpactBadge, TrendBadge } from '../components/dashboard/Badges';
 import { NEWS_CATEGORY_OPTIONS } from '../constants/news';
 import { PREDICTION_SESSION_HOURS, PREDICTION_SESSION_LABELS, PREDICTION_SESSION_ORDER } from '../constants/predictions';
 import { formatLongDate, formatUtcDateTime } from '../lib/format';
@@ -35,32 +36,26 @@ const SENTIMENT_LABELS: Record<Trend, string> = {
   NEUTRAL: 'Neutral',
 };
 
+const GOLD_PRICE_REFRESH_MS = 30_000;
+
 export default function DashboardPage({ user }: { user: AuthUser }) {
-  const [period, setPeriod] = useState<DashboardPeriod>('today');
-  const [snapshot, setSnapshot] = useState<DashboardSnapshot>(() => buildDemoSnapshot('today'));
-  const [loading, setLoading] = useState(false);
   const [newsCategory, setNewsCategory] = useState<NewsCategory | 'ALL'>('ALL');
   const [newsArticles, setNewsArticles] = useState<NewsArticle[]>([]);
   const [newsStats, setNewsStats] = useState<NewsStats | null>(null);
+  const [newsStatsError, setNewsStatsError] = useState<string | null>(null);
+  const [newsStatsLoading, setNewsStatsLoading] = useState(true);
   const [newsLoading, setNewsLoading] = useState(true);
   const [newsError, setNewsError] = useState<string | null>(null);
   const [newsRefreshKey, setNewsRefreshKey] = useState(0);
+  const [goldQuote, setGoldQuote] = useState<XauUsdPriceQuote | null>(null);
+  const [goldLoading, setGoldLoading] = useState(true);
+  const [goldRefreshing, setGoldRefreshing] = useState(false);
+  const [goldError, setGoldError] = useState<string | null>(null);
+  const [goldRefreshKey, setGoldRefreshKey] = useState(0);
   const [predictions, setPredictions] = useState<PublicMarketPrediction[]>([]);
   const [predictionsLoading, setPredictionsLoading] = useState(true);
   const [predictionsError, setPredictionsError] = useState<string | null>(null);
   const [predictionsRefreshKey, setPredictionsRefreshKey] = useState(0);
-  const loadedPeriod = useRef<DashboardPeriod>('today');
-
-  useEffect(() => {
-    if (loadedPeriod.current === period) return;
-    setLoading(true);
-    const id = window.setTimeout(() => {
-      loadedPeriod.current = period;
-      setSnapshot(buildDemoSnapshot(period));
-      setLoading(false);
-    }, 320);
-    return () => window.clearTimeout(id);
-  }, [period]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,9 +82,58 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchNewsStats(controller.signal).then(setNewsStats).catch(() => undefined);
+    setNewsStatsLoading(true);
+    setNewsStatsError(null);
+    fetchNewsStats(controller.signal)
+      .then((stats) => {
+        if (!controller.signal.aborted) setNewsStats(stats);
+      })
+      .catch((reason: Error) => {
+        if (!controller.signal.aborted) setNewsStatsError(reason.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setNewsStatsLoading(false);
+      });
     return () => controller.abort();
   }, [newsRefreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let activeController: AbortController | null = null;
+
+    const loadGoldPrice = (initial: boolean) => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      if (initial) setGoldLoading(true);
+      else setGoldRefreshing(true);
+
+      fetchXauUsdPrice(controller.signal)
+        .then((quote) => {
+          if (cancelled) return;
+          setGoldQuote(quote);
+          setGoldError(null);
+        })
+        .catch((reason: Error) => {
+          if (cancelled || controller.signal.aborted) return;
+          setGoldError(reason.message);
+        })
+        .finally(() => {
+          if (cancelled || controller.signal.aborted) return;
+          setGoldLoading(false);
+          setGoldRefreshing(false);
+        });
+    };
+
+    loadGoldPrice(true);
+    const intervalId = window.setInterval(() => loadGoldPrice(false), GOLD_PRICE_REFRESH_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      activeController?.abort();
+    };
+  }, [goldRefreshKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,9 +158,20 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
   }, [predictionsRefreshKey]);
 
   const firstname = user.fullName.split(' ').filter(Boolean)[0] ?? user.fullName;
-  const trend = snapshot.sentiment.trend;
-  const { positive, neutral, negative } = snapshot.sentiment.breakdown;
-  const nextImpact = snapshot.events.nextEventImpact;
+  const positive = newsStats?.bySentiment?.POSITIVE ?? 0;
+  const neutral = newsStats?.bySentiment?.NEUTRAL ?? 0;
+  const negative = newsStats?.bySentiment?.NEGATIVE ?? 0;
+  const analyzedCount = positive + neutral + negative;
+  const hasSentiment = analyzedCount > 0;
+  const positivePct = hasSentiment ? Math.round((positive / analyzedCount) * 100) : 0;
+  const negativePct = hasSentiment ? Math.round((negative / analyzedCount) * 100) : 0;
+  const neutralPct = hasSentiment ? Math.max(0, 100 - positivePct - negativePct) : 0;
+  const sentimentTrend: Trend = hasSentiment && positive > negative
+    ? 'BULLISH'
+    : hasSentiment && negative > positive
+      ? 'BEARISH'
+      : 'NEUTRAL';
+  const newsStatsStatus: DataStatus = newsStatsError ? 'ERROR' : newsStats ? 'REAL' : 'NOT_CONFIGURED';
   const predictionBySession = new Map(predictions.map((item) => [item.session, item]));
   const latestPredictionGeneratedAt = predictions.reduce<string | null>((latest, prediction) => {
     const generatedAt = prediction.generatedAt;
@@ -124,8 +179,8 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
     if (!latest || Date.parse(generatedAt) > Date.parse(latest)) return generatedAt;
     return latest;
   }, null);
-  const predictionsStatus = predictionsError ? 'ERROR' : predictions.length > 0 ? 'REAL' : 'NOT_CONFIGURED';
-  const predictionsModelStatus = predictionsError ? 'ERROR' : predictions.length > 0 ? 'REAL' : 'NOT_CONFIGURED';
+  const predictionsStatus: DataStatus = predictionsError ? 'ERROR' : predictions.length > 0 ? 'REAL' : 'NOT_CONFIGURED';
+  const predictionsModelStatus: DataStatus = predictionsError ? 'ERROR' : predictions.length > 0 ? 'REAL' : 'NOT_CONFIGURED';
 
   return (
     <>
@@ -136,52 +191,81 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
           <p>Voici le point fondamental sur l’or aujourd’hui.</p>
         </div>
         <div className="dash-header-actions">
-          <div className="dash-period" role="group" aria-label="Période d’analyse">
-            {DASHBOARD_PERIODS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={period === option.value ? 'active' : ''}
-                aria-pressed={period === option.value}
-                onClick={() => setPeriod(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <span className="calendar-provider-badge">
+            <ShieldCheck size={13} aria-hidden="true" />
+            Données réelles
+          </span>
         </div>
       </section>
 
       <DataStatusBanner status={predictionsStatus} modelStatus={predictionsModelStatus} lastGeneratedAt={latestPredictionGeneratedAt} />
 
-      <section className="metric-grid" aria-busy={loading}>
+      <section className="metric-grid">
+        <GoldPriceCard
+          quote={goldQuote}
+          loading={goldLoading}
+          refreshing={goldRefreshing}
+          error={goldError}
+          onRefresh={() => setGoldRefreshKey((key) => key + 1)}
+        />
+
         <MetricCard
-          label="Sentiment global"
+          label="Sentiment des actualités"
           icon={Activity}
           tone="green"
-          footer={<><span>{snapshot.sentiment.newsAnalyzed} actualités prises en compte</span><DataStatusBadge status="DEMO" /></>}
+          footer={
+            <>
+              <span>
+                {analyzedCount > 0
+                  ? `${analyzedCount} actualité${analyzedCount > 1 ? 's' : ''} analysée${analyzedCount > 1 ? 's' : ''}`
+                  : newsStats
+                    ? `${newsStats.total} actualité${newsStats.total > 1 ? 's' : ''} · sentiment non classé`
+                    : 'Flux externe'}
+              </span>
+              <DataStatusBadge status={newsStatsStatus} />
+            </>
+          }
         >
-          <div className="metric-value dash-metric-value">
-            {SENTIMENT_LABELS[trend]}
-            <TrendBadge trend={trend} />
-          </div>
-          <div className="dash-sentiment-track" aria-hidden="true">
-            <i className="dash-sentiment-positive" style={{ width: `${positive}%` }} />
-            <i className="dash-sentiment-neutral" style={{ width: `${neutral}%` }} />
-            <i className="dash-sentiment-negative" style={{ width: `${negative}%` }} />
-          </div>
-          <div className="dash-sentiment-legend">
-            <span className="green-text">{positive}% positif</span>
-            <span>{neutral}% neutre</span>
-            <span className="red-text">{negative}% négatif</span>
-          </div>
+          {hasSentiment ? (
+            <>
+              <div className="metric-value dash-metric-value">
+                {SENTIMENT_LABELS[sentimentTrend]}
+                <TrendBadge trend={sentimentTrend} />
+              </div>
+              <div className="dash-sentiment-track" aria-hidden="true">
+                <i className="dash-sentiment-positive" style={{ width: `${positivePct}%` }} />
+                <i className="dash-sentiment-neutral" style={{ width: `${neutralPct}%` }} />
+                <i className="dash-sentiment-negative" style={{ width: `${negativePct}%` }} />
+              </div>
+              <div className="dash-sentiment-legend">
+                <span className="green-text">{positivePct}% positif</span>
+                <span>{neutralPct}% neutre</span>
+                <span className="red-text">{negativePct}% négatif</span>
+              </div>
+            </>
+          ) : (
+            <div className="dash-metric-line">
+              {newsStatsLoading
+                ? 'Chargement des analyses de sentiment…'
+                : 'Aucune actualité classée par sentiment pour l’instant.'}
+            </div>
+          )}
         </MetricCard>
 
         <MetricCard
           label="Actualités disponibles"
           icon={Newspaper}
           tone="blue"
-          footer={<><span>{newsStats ? `${newsStats.byProvider.marketaux ?? 0} Marketaux · ${newsStats.byProvider.finnhub ?? 0} Finnhub` : 'Flux externe'}</span><DataStatusBadge status={newsStats ? 'REAL' : 'ERROR'} /></>}
+          footer={
+            <>
+              <span>
+                {newsStats
+                  ? `${newsStats.byProvider?.marketaux ?? 0} Marketaux · ${newsStats.byProvider?.finnhub ?? 0} Finnhub`
+                  : 'Flux externe'}
+              </span>
+              <DataStatusBadge status={newsStatsStatus} />
+            </>
+          }
         >
           <div className="metric-value dash-metric-value">
             {newsStats ? newsStats.total : '—'}
@@ -190,19 +274,6 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
           <div className="dash-metric-line">
             Dernière publication : {newsStats?.latestPublishedAt ? formatUtcDateTime(newsStats.latestPublishedAt) : '—'}
           </div>
-        </MetricCard>
-
-        <MetricCard
-          label="Événements importants"
-          icon={CalendarDays}
-          tone="amber"
-          footer={<>Niveau d’impact {nextImpact ? <ImpactBadge impact={nextImpact} /> : '—'}<DataStatusBadge status="DEMO" /></>}
-        >
-          <div className="metric-value dash-metric-value">
-            {String(snapshot.events.count).padStart(2, '0')}
-            <span className="tag high">À SURVEILLER</span>
-          </div>
-          <div className="dash-metric-line">{snapshot.events.nextEvent ?? 'Aucun événement à venir'}</div>
         </MetricCard>
 
         <MetricCard
@@ -314,31 +385,32 @@ export default function DashboardPage({ user }: { user: AuthUser }) {
           </div>
         </section>
 
-        <section className="panel calendar-panel">
+        <section className="panel calendar-panel dash-calendar-panel">
           <div className="section-head compact">
             <div>
               <div className="eyebrow small-eyebrow">AGENDA MACROÉCONOMIQUE</div>
               <h2>Agenda macroéconomique</h2>
+              <p>Widget officiel MQL5 / Tradays.</p>
             </div>
             <Link className="icon-button subtle" to="/calendar" aria-label="Ouvrir le calendrier"><ArrowRight size={16} /></Link>
           </div>
 
-          {loading ? (
-            <PanelState variant="loading" title="Chargement du calendrier…" />
-          ) : snapshot.calendar.length === 0 ? (
-            <PanelState variant="empty" icon={CalendarDays} title="Aucun événement" message="Aucun événement macroéconomique n’est planifié sur cette période." />
-          ) : (
-            <div className="dash-event-list">
-              {snapshot.calendar.map((event) => <EconomicEventItem key={event.id} event={event} />)}
+          <div className="calendar-limitation dash-calendar-limitation" role="note">
+            <ShieldAlert size={16} aria-hidden="true" />
+            <div>
+              <b>Filtrage XAUUSD non disponible dans le widget officiel</b>
+              <p>
+                Ce flux est le calendrier économique général. Utilisez le filtre du widget pour afficher les
+                événements USD et les niveaux d’impact souhaités.
+              </p>
             </div>
-          )}
-
-          <div className="calendar-legend">
-            <span><i className="high-impact" /> Fort</span>
-            <span><i className="medium-impact" /> Modéré</span>
-            <span><i className="low-impact" /> Faible</span>
           </div>
-          <Link className="calendar-link" to="/calendar">Ouvrir le calendrier <ArrowRight size={14} /></Link>
+
+          <EconomicCalendarWidget className="dash-calendar-widget" />
+
+          <p className="calendar-context-note">
+            MarketSense AI affiche le flux fournisseur tel quel et ne génère aucun événement ni valeur économique.
+          </p>
         </section>
       </div>
 

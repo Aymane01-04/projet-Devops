@@ -193,6 +193,7 @@ test('utilise uniquement les SUCCESS de la fenêtre et ignore les autres statuts
   });
 
   assert.equal(result.predictions.length, 1);
+  assert.deepEqual(result.outcomes, ['INSERTED']);
   const prediction = result.predictions[0];
   assert.equal(prediction.session, 'LONDON');
   assert.equal(prediction.referenceDate, '2026-12-13T00:00:00.000Z');
@@ -248,6 +249,8 @@ test('même clé : aucune mutation, puis générations concurrentes : une seule 
     referenceDate: REFERENCE_DAY,
     sessions: ['LONDON'],
   });
+  assert.deepEqual(first.outcomes, ['INSERTED']);
+  assert.deepEqual(second.outcomes, ['REUSED']);
   assert.equal(second.predictions[0].id, firstPrediction.id);
   assert.deepEqual(second.predictions[0], firstPrediction);
 
@@ -268,6 +271,7 @@ test('même clé : aucune mutation, puis générations concurrentes : une seule 
   ]);
   assert.equal(a.predictions[0].id, b.predictions[0].id);
   assert.deepEqual(a.predictions[0], b.predictions[0]);
+  assert.deepEqual([...a.outcomes, ...b.outcomes].sort(), ['INSERTED', 'REUSED']);
 
   const concurrencyKey = buildPredictionIdempotencyKey({
     engineVersion: a.predictions[0].engineVersion,

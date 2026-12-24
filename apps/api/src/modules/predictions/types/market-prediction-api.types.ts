@@ -1,6 +1,7 @@
 import type {
   MarketPredictionRecord,
   MarketPredictionStatus,
+  PredictionPersistenceOutcome,
 } from './market-prediction.types';
 import type {
   PredictionContributionFactor,
@@ -15,10 +16,13 @@ export type PublicMarketPrediction = Omit<
   'config' | 'idempotencyKey' | 'createdAt' | 'updatedAt'
 >;
 
+export type PredictionSessionOutcome = PredictionPersistenceOutcome | 'SKIPPED' | 'ERROR';
+
 export type GeneratePredictionsResult = {
   generatedAt: string;
   referenceDate: string;
   predictions: PublicMarketPrediction[];
+  outcomes: PredictionPersistenceOutcome[];
 };
 
 export type LatestPredictionsResult = {

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AdminGuard } from './guards/admin.guard';
 import { NewsClassifier } from './news.classifier';
+import { NewsDnsWarmupService } from './dns-warmup.service';
 import { NewsSyncService } from './news-sync.service';
 import { NewsController } from './news.controller';
 import { NewsRepository } from './news.repository';
@@ -19,6 +20,7 @@ import { NEWS_PROVIDERS } from './providers/news-provider.interface';
     NewsService,
     NewsClassifier,
     NewsSyncService,
+    NewsDnsWarmupService,
     AdminGuard,
     {
       provide: NEWS_PROVIDERS,

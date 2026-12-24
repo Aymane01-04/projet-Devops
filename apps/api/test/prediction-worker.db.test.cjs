@@ -164,7 +164,8 @@ test('worker uses only SUCCESS, excludes FAILED/PENDING and post-cutoff', async 
     pollIntervalSeconds: 300,
   });
   const batch = await worker.runCycle('SCHEDULED');
-  assert.ok(batch.generated >= 1);
+  assert.ok(batch.inserted >= 1);
+  assert.equal(batch.reused, 0);
 
   const rows = (await predictions.list({ session: 'LONDON', limit: 10 })).rows;
   assert.equal(rows.length, 1);
@@ -189,8 +190,11 @@ test('three sessions respect UTC cutoffs (only eligible sessions generated)', as
   const batch = await worker.runCycle('SCHEDULED');
   const bySession = Object.fromEntries(batch.details.map((d) => [d.session, d]));
   assert.equal(bySession.ASIAN.status, 'GENERATED');
+  assert.equal(bySession.ASIAN.outcome, 'INSERTED');
   assert.equal(bySession.LONDON.status, 'GENERATED');
+  assert.equal(bySession.LONDON.outcome, 'INSERTED');
   assert.equal(bySession.NEW_YORK.status, 'SKIPPED');
+  assert.equal(bySession.NEW_YORK.outcome, 'SKIPPED');
   assert.equal(bySession.NEW_YORK.reason, 'cutoff_not_reached');
 });
 
@@ -202,10 +206,13 @@ test('two identical generations do not create duplicates and do not mutate exist
     cutoffGraceSeconds: 900,
     catchupDays: 0,
   });
-  await worker.runCycle('SCHEDULED');
+  const firstBatch = await worker.runCycle('SCHEDULED');
   const before = (await predictions.list({ session: 'LONDON', limit: 10 })).rows[0];
-  await worker.runCycle('SCHEDULED');
+  const secondBatch = await worker.runCycle('SCHEDULED');
   const after = (await predictions.list({ session: 'LONDON', limit: 10 })).rows[0];
+  assert.ok(firstBatch.details.some((d) => d.session === 'LONDON' && d.outcome === 'INSERTED'));
+  assert.ok(secondBatch.details.some((d) => d.session === 'LONDON' && d.outcome === 'REUSED'));
+  assert.equal(secondBatch.inserted, 0);
   assert.equal(await count('market_predictions'), (await predictions.list({ limit: 100 })).total);
   // same row for LONDON day
   assert.equal(after.id, before.id);
@@ -238,7 +245,16 @@ test('two workers concurrent create at most one row per idempotency key', async 
     cutoffGraceSeconds: 900,
     catchupDays: 0,
   });
-  await Promise.all([mk().runCycle('SCHEDULED'), mk().runCycle('SCHEDULED')]);
+  const [firstBatch, secondBatch] = await Promise.all([
+    mk().runCycle('SCHEDULED'),
+    mk().runCycle('SCHEDULED'),
+  ]);
+  assert.deepEqual(
+    [firstBatch, secondBatch]
+      .map((b) => b.details.find((d) => d.session === 'LONDON').outcome)
+      .sort(),
+    ['INSERTED', 'REUSED'],
+  );
   const rows = (await predictions.list({ session: 'LONDON', limit: 10 })).rows;
   assert.equal(rows.length, 1);
   const key = buildPredictionIdempotencyKey({ engineVersion: rows[0].engineVersion, session: 'LONDON', referenceDate: rows[0].referenceDate });
@@ -258,7 +274,7 @@ test('catch-up ignores weekend UTC days', async () => {
   const batch = await worker.runCycle('SCHEDULED');
   const weekendDetails = batch.details.filter((d) => d.referenceDate === '2026-01-03' || d.referenceDate === '2026-01-04');
   assert.ok(weekendDetails.length > 0);
-  assert.ok(weekendDetails.every((d) => d.status === 'SKIPPED' && d.reason === 'weekend_utc'));
+  assert.ok(weekendDetails.every((d) => d.status === 'SKIPPED' && d.outcome === 'SKIPPED' && d.reason === 'weekend_utc'));
   const monday = batch.details.filter((d) => d.referenceDate === '2026-01-05');
   assert.ok(monday.some((d) => d.status === 'GENERATED' || d.status === 'SKIPPED'));
   // no prediction rows for weekend reference dates

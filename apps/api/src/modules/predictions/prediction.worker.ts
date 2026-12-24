@@ -8,6 +8,7 @@ import { MigrationService } from '../../database/migration.service';
 import { PREDICTION_SESSIONS, type PredictionSession } from './types/prediction.types';
 import { resolveSessionWindow } from './prediction-session';
 import { PredictionsService } from './predictions.service';
+import type { PredictionSessionOutcome } from './types/market-prediction-api.types';
 
 export type PredictionWorkerTrigger = 'STARTUP' | 'SCHEDULED';
 
@@ -27,13 +28,17 @@ export type PredictionWorkerBatchResult = {
   finishedAt: string;
   durationMs: number;
   referenceDates: string[];
-  generated: number;
+  inserted: number;
+  reused: number;
   skipped: number;
   errors: number;
+  processed: number;
+  generated: number;
   details: Array<{
     referenceDate: string;
     session: PredictionSession;
     status: 'GENERATED' | 'SKIPPED' | 'ERROR';
+    outcome: PredictionSessionOutcome;
     reason?: string;
     durationMs?: number;
     error?: string;
@@ -212,11 +217,31 @@ export class PredictionWorker implements OnModuleInit, OnModuleDestroy {
       finishedAt: nowIso,
       durationMs: 0,
       referenceDates: [],
-      generated: 0,
+      inserted: 0,
+      reused: 0,
       skipped: 0,
       errors: 0,
+      processed: 0,
+      generated: 0,
       details: [],
     };
+  }
+
+  private logSessionOutcome(
+    trigger: PredictionWorkerTrigger,
+    detail: PredictionWorkerBatchResult['details'][number],
+  ): void {
+    this.logger.log(
+      JSON.stringify({
+        event: 'prediction.session',
+        trigger,
+        referenceDate: detail.referenceDate,
+        session: detail.session,
+        outcome: detail.outcome,
+        ...(detail.reason ? { reason: detail.reason } : {}),
+        durationMs: detail.durationMs ?? 0,
+      }),
+    );
   }
 
   private async executeCycle(trigger: PredictionWorkerTrigger): Promise<PredictionWorkerBatchResult> {
@@ -235,59 +260,88 @@ export class PredictionWorker implements OnModuleInit, OnModuleDestroy {
       const refDate = new Date(`${refStr}T00:00:00.000Z`);
       if (isWeekendUtc(refDate)) {
         for (const session of PREDICTION_SESSIONS) {
-          details.push({
+          const detail: PredictionWorkerBatchResult['details'][number] = {
             referenceDate: refStr,
             session,
             status: 'SKIPPED',
+            outcome: 'SKIPPED',
             reason: 'weekend_utc',
-          });
+          };
+          details.push(detail);
+          this.logSessionOutcome(trigger, detail);
         }
         continue;
       }
 
       for (const session of PREDICTION_SESSIONS) {
         const sessionStartMs = Date.now();
+        const durationMs = () => Date.now() - sessionStartMs;
         try {
           const window = resolveSessionWindow(session, refDate);
           const cutoffMs = Date.parse(window.dataCutoffAt);
           const eligibleAtMs = cutoffMs + this.cutoffGraceMs;
           if (startedAt.getTime() < eligibleAtMs) {
-            details.push({
+            const detail: PredictionWorkerBatchResult['details'][number] = {
               referenceDate: refStr,
               session,
               status: 'SKIPPED',
+              outcome: 'SKIPPED',
               reason: 'cutoff_not_reached',
-              durationMs: Date.now() - sessionStartMs,
-            });
+              durationMs: durationMs(),
+            };
+            details.push(detail);
+            this.logSessionOutcome(trigger, detail);
             continue;
           }
 
-          await this.predictions.generate({
+          const result = await this.predictions.generate({
             referenceDate: refStr,
             sessions: [session],
           });
+          const outcome = Array.isArray(result?.outcomes) ? result.outcomes[0] : undefined;
+          if (outcome !== 'INSERTED' && outcome !== 'REUSED') {
+            const detail: PredictionWorkerBatchResult['details'][number] = {
+              referenceDate: refStr,
+              session,
+              status: 'ERROR',
+              outcome: 'ERROR',
+              durationMs: durationMs(),
+              error: 'outcome_unavailable',
+            };
+            details.push(detail);
+            this.logSessionOutcome(trigger, detail);
+            continue;
+          }
 
-          details.push({
+          const detail: PredictionWorkerBatchResult['details'][number] = {
             referenceDate: refStr,
             session,
             status: 'GENERATED',
-            durationMs: Date.now() - sessionStartMs,
-          });
-        } catch (error) {
-          details.push({
+            outcome,
+            durationMs: durationMs(),
+          };
+          details.push(detail);
+          this.logSessionOutcome(trigger, detail);
+        } catch {
+          const detail: PredictionWorkerBatchResult['details'][number] = {
             referenceDate: refStr,
             session,
             status: 'ERROR',
-            durationMs: Date.now() - sessionStartMs,
-            error: (error as Error)?.message ?? 'Unknown error',
-          });
+            outcome: 'ERROR',
+            durationMs: durationMs(),
+            error: 'generation_failed',
+          };
+          details.push(detail);
+          this.logSessionOutcome(trigger, detail);
         }
       }
     }
 
-    const generated = details.filter((d) => d.status === 'GENERATED').length;
-    const skipped = details.filter((d) => d.status === 'SKIPPED').length;
-    const errors = details.filter((d) => d.status === 'ERROR').length;
+    const inserted = details.filter((d) => d.outcome === 'INSERTED').length;
+    const reused = details.filter((d) => d.outcome === 'REUSED').length;
+    const skipped = details.filter((d) => d.outcome === 'SKIPPED').length;
+    const errors = details.filter((d) => d.outcome === 'ERROR').length;
+    const processed = details.length;
 
     const batch: PredictionWorkerBatchResult = {
       event: 'prediction.worker.batch',
@@ -296,14 +350,22 @@ export class PredictionWorker implements OnModuleInit, OnModuleDestroy {
       finishedAt: this.now().toISOString(),
       durationMs: Date.now() - startedMs,
       referenceDates,
-      generated,
+      inserted,
+      reused,
       skipped,
       errors,
+      processed,
+      generated: inserted + reused,
       details,
     };
 
     this.lastBatch = batch;
-    this.logger.log(JSON.stringify(batch));
+    this.logger.log(
+      JSON.stringify({
+        ...batch,
+        summary: `inserted=${inserted} reused=${reused} skipped=${skipped} errors=${errors} processed=${processed}`,
+      }),
+    );
     return batch;
   }
 }

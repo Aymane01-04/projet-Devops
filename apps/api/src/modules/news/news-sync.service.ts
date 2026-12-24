@@ -19,6 +19,8 @@ import type {
   ClassifiedArticle,
   ProviderInfo,
   ProviderRunResult,
+  PublicProviderRunResult,
+  PublicSyncResult,
   SyncResult,
   SyncRunRow,
 } from './types/news.types';
@@ -36,6 +38,28 @@ type SyncStatusView = {
   providers: ProviderInfo[];
 };
 
+function toPublicProviderRunResult(result: ProviderRunResult): PublicProviderRunResult {
+  return {
+    provider: result.provider,
+    configured: result.configured,
+    status: result.status,
+    fetched: result.fetched,
+    inserted: result.inserted,
+    updated: result.updated,
+    duplicates: result.duplicates,
+    errors: result.errors,
+    ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+    ...(result.message !== undefined ? { message: result.message } : {}),
+  };
+}
+
+function toPublicSyncResult(result: SyncResult): PublicSyncResult {
+  return {
+    ...result,
+    providers: result.providers.map(toPublicProviderRunResult),
+  };
+}
+
 @Injectable()
 export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('NewsSync');
@@ -43,7 +67,7 @@ export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly timeoutMs = readIntEnv('NEWS_PROVIDER_TIMEOUT_MS', 8000, 1000, 120000);
   private timer: NodeJS.Timeout | null = null;
   private startupTimer: NodeJS.Timeout | null = null;
-  private inFlight: Promise<SyncResult> | null = null;
+  private inFlight: Promise<PublicSyncResult> | null = null;
 
   constructor(
     @Inject(NEWS_PROVIDERS) private readonly providers: NewsProvider[],
@@ -92,7 +116,7 @@ export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
     if (this.startupTimer) clearTimeout(this.startupTimer);
   }
 
-  runSync(trigger: 'STARTUP' | 'SCHEDULED' | 'MANUAL', userId?: string): Promise<SyncResult> {
+  runSync(trigger: 'STARTUP' | 'SCHEDULED' | 'MANUAL', userId?: string): Promise<PublicSyncResult> {
     if (this.inFlight) {
       if (trigger === 'MANUAL') {
         throw new ConflictException('Une synchronisation des actualités est déjà en cours.');
@@ -100,9 +124,11 @@ export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
       return this.inFlight;
     }
 
-    const run = this.execute(trigger, userId).finally(() => {
-      this.inFlight = null;
-    });
+    const run = this.execute(trigger, userId)
+      .then(toPublicSyncResult)
+      .finally(() => {
+        this.inFlight = null;
+      });
     this.inFlight = run;
     return run;
   }
@@ -199,7 +225,8 @@ export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
               configured: provider.configured,
               status: 'ERROR',
               articles: [],
-              message: `Erreur interne du fournisseur: ${error.message}`,
+              message: 'Erreur interne du fournisseur.',
+              technicalCode: 'ERR_PROVIDER_THROW',
             }),
           ),
         ),
@@ -216,6 +243,9 @@ export class NewsSyncService implements OnModuleInit, OnModuleDestroy {
         errors: 0,
         httpStatus: result.httpStatus,
         message: result.message,
+        technicalCode: result.technicalCode,
+        durationMs: result.durationMs,
+        attempts: result.attempts,
       }));
 
       const indexByProvider = new Map(this.providers.map((provider, index) => [provider.name, index]));

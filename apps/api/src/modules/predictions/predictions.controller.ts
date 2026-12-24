@@ -28,8 +28,9 @@ export class PredictionsController {
   @UseGuards(JwtAuthGuard, AdminGuard)
   @Post('generate')
   @HttpCode(200)
-  generate(@Body() dto: GeneratePredictionsDto) {
-    return this.predictions.generate(dto);
+  async generate(@Body() dto: GeneratePredictionsDto) {
+    const { outcomes: _outcomes, ...result } = await this.predictions.generate(dto);
+    return result;
   }
 
   @UseGuards(JwtAuthGuard)

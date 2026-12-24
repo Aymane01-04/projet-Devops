@@ -30,6 +30,14 @@ const { AdminGuard } = require('../dist/modules/news/guards/admin.guard.js');
 const NOW = new Date('2026-12-13T14:30:00.000Z');
 const REFERENCE_DAY = '2026-12-13T00:00:00.000Z';
 
+function withOutcome(record, outcome) {
+  return Object.defineProperty(record, 'outcome', {
+    value: outcome,
+    enumerable: false,
+    configurable: true,
+  });
+}
+
 function validationErrors(Dto, payload) {
   const instance = plainToInstance(Dto, payload, { enableImplicitConversion: true });
   return validate(instance);
@@ -146,7 +154,7 @@ function createRepositories(overrides = {}) {
         session: input.prediction.session,
         referenceDate: input.prediction.referenceDate,
       });
-      if (records.has(key)) return records.get(key);
+      if (records.has(key)) return withOutcome(records.get(key), 'REUSED');
       const record = {
         id: randomUUID(),
         ...input.prediction,
@@ -157,7 +165,7 @@ function createRepositories(overrides = {}) {
         updatedAt: new Date(input.generatedAt ?? NOW).toISOString(),
       };
       records.set(key, record);
-      return record;
+      return withOutcome(record, 'INSERTED');
     },
     findLatestBySession: async (session) => {
       const rows = [...records.values()]
@@ -182,7 +190,7 @@ function createService(overrides = {}, repoOverrides = {}) {
 }
 
 function assertNoSensitivePredictionFields(record) {
-  for (const key of ['config', 'idempotencyKey', 'createdAt', 'updatedAt']) {
+  for (const key of ['config', 'idempotencyKey', 'createdAt', 'updatedAt', 'outcome']) {
     assert.equal(Object.prototype.hasOwnProperty.call(record, key), false, `${key} ne doit pas être exposé`);
   }
 }
@@ -469,4 +477,54 @@ test('JwtAuthGuard et AdminGuard appliquent 401, 403 et les deux rôles de lectu
       }),
     (error) => error instanceof ForbiddenException,
   );
+});
+
+test('propage INSERTED puis REUSED sans altérer les statuts ni exposer outcome', async () => {
+  const { service } = createService();
+
+  const first = await service.generate({ referenceDate: '2026-12-13' });
+  assert.deepEqual(first.outcomes, ['INSERTED', 'INSERTED', 'INSERTED']);
+  assert.deepEqual(first.predictions.map((p) => p.status), ['GENERATED', 'GENERATED', 'GENERATED']);
+
+  const second = await service.generate({ referenceDate: '2026-12-13' });
+  assert.deepEqual(second.outcomes, ['REUSED', 'REUSED', 'REUSED']);
+  assert.deepEqual(
+    second.predictions.map((p) => p.id),
+    first.predictions.map((p) => p.id),
+  );
+  assert.deepEqual(second.predictions.map((p) => p.status), ['GENERATED', 'GENERATED', 'GENERATED']);
+
+  for (const prediction of [...first.predictions, ...second.predictions]) {
+    assertNoSensitivePredictionFields(prediction);
+  }
+});
+
+test('conserve les sessions non éligibles et propage les erreurs du repository', async () => {
+  const early = createService({ now: () => new Date('2026-12-13T07:00:00.000Z') });
+  const opened = await early.service.generate({ referenceDate: '2026-12-13' });
+  assert.deepEqual(opened.outcomes, ['INSERTED']);
+  assert.deepEqual(opened.predictions.map((p) => p.session), ['ASIAN']);
+
+  const failing = createService({}, {
+    predictions: {
+      save: async () => {
+        throw new Error('db unavailable');
+      },
+    },
+  });
+  await assert.rejects(
+    () => failing.service.generate({ referenceDate: '2026-12-13' }),
+    /db unavailable/,
+  );
+});
+
+test('le contrôleur generate ne expose pas le champ interne outcomes', async () => {
+  const { service } = createService();
+  const controller = new PredictionsController(service, { getStatus: () => ({}) });
+  const response = await controller.generate({ referenceDate: '2026-12-13' });
+  assert.equal(Object.prototype.hasOwnProperty.call(response, 'outcomes'), false);
+  assert.equal(response.predictions.length, 3);
+  for (const prediction of response.predictions) {
+    assertNoSensitivePredictionFields(prediction);
+  }
 });

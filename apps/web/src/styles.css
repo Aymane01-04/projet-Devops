@@ -632,3 +632,79 @@ a.text-button, a.calendar-link, a.inline-link { text-decoration: none; }
   .pred-status-grid, .pred-detail-grid, .pred-card-metrics { grid-template-columns: 1fr; }
   .pred-generate-controls { align-items: stretch; }
 }
+
+/* Phase 5.2 economic calendar */
+.calendar-welcome { align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.calendar-provider-badge { display: inline-flex; align-items: center; gap: 7px; border: 1px solid #2b4739; background: #13231c; color: #8fd8b2; border-radius: 999px; padding: 7px 11px; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.calendar-focus-panel, .calendar-feed-panel { margin-top: 14px; padding: 18px; }
+.calendar-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid #1e2833; padding-bottom: 12px; margin-bottom: 14px; }
+.calendar-panel-head h2 { margin: 0; font: 700 15px Manrope, sans-serif; letter-spacing: -.2px; color: #e5edf5; }
+.calendar-panel-head p { margin: 5px 0 0; font-size: 9px; line-height: 1.55; color: #8391a0; }
+.calendar-focus-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.calendar-focus-card { display: flex; align-items: flex-start; gap: 10px; min-width: 0; border: 1px solid #202b37; border-radius: 8px; background: #0f1720; padding: 12px; }
+.calendar-focus-icon { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; flex: none; background: #1b2a22; border: 1px solid #2b4639; color: #87d9ad; }
+.calendar-focus-card div { min-width: 0; }
+.calendar-focus-card h3 { margin: 1px 0 4px; font-size: 10px; font-weight: 700; color: #dde6f0; }
+.calendar-focus-card b { display: block; font-size: 9px; line-height: 1.45; color: #c7b67a; font-weight: 600; }
+.calendar-focus-card p { margin: 5px 0 0; font-size: 8px; line-height: 1.55; color: #7e8d9c; }
+.calendar-disclaimer { display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 0; padding: 10px 11px; border: 1px solid #3b3624; border-radius: 7px; background: #1b1912; color: #c9bc87; font-size: 9px; line-height: 1.55; }
+.calendar-disclaimer svg { flex: none; margin-top: 1px; color: #d8c269; }
+.calendar-limitation { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid #4a3527; border-radius: 8px; background: #1d1711; color: #d9b58f; margin-bottom: 14px; }
+.calendar-limitation svg { flex: none; margin-top: 1px; color: #e0a66e; }
+.calendar-limitation div { display: grid; gap: 4px; min-width: 0; }
+.calendar-limitation b { font-size: 10px; color: #f0d3b2; }
+.calendar-limitation p { margin: 0; font-size: 9px; line-height: 1.6; color: #b9a58f; }
+.calendar-context-note { margin: 12px 0 0; padding-top: 11px; border-top: 1px solid #1e2833; font-size: 9px; line-height: 1.55; color: #7f8d9c; }
+
+.calendar-widget { display: grid; gap: 9px; }
+.calendar-widget-frame { position: relative; height: clamp(560px, 72vh, 820px); border: 1px solid #222d39; border-radius: 8px; overflow: hidden; background: #0d141d; }
+.calendar-widget-mount, .calendar-widget-target { width: 100%; height: 100%; }
+.calendar-widget-target iframe { display: block; width: 100%; height: 100%; border: 0; background: #0d141d; }
+.calendar-widget-state { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: 8px; padding: 24px; background: rgba(13, 20, 29, .96); color: #8b98a7; }
+.calendar-widget-state b { font-size: 11px; color: #d5dee8; }
+.calendar-widget-state > span { max-width: 420px; font-size: 9px; line-height: 1.55; }
+.calendar-widget-state--loading svg { color: #67d39d; }
+.calendar-widget-state--error svg { color: #e0968d; }
+.calendar-widget-state-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.calendar-widget-retry, .calendar-widget-external { display: inline-flex; align-items: center; gap: 5px; height: 31px; border-radius: 6px; padding: 0 10px; font-size: 9px; font-weight: 600; text-decoration: none; }
+.calendar-widget-retry { border: 1px solid #2f4d3f; background: #16291f; color: #8be0b0; }
+.calendar-widget-retry:hover { background: #1b3527; border-color: #3d6750; }
+.calendar-widget-external { border: 1px solid #2a3542; background: #111a24; color: #aab6c4; }
+.calendar-widget-external:hover { color: #d2dbe6; background: #16202b; }
+.calendar-widget-attribution { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 8px; color: #758493; }
+.calendar-widget-attribution a { color: #8bd8ad; text-decoration: none; font-weight: 600; }
+.calendar-widget-attribution a:hover { color: #b3ebcb; text-decoration: underline; }
+
+@media (max-width: 1120px) {
+  .calendar-focus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .calendar-focus-panel, .calendar-feed-panel { padding: 13px 12px; }
+  .calendar-focus-grid { grid-template-columns: 1fr; }
+  .calendar-widget-frame { height: 640px; }
+}
+
+/* Phase 6.1 live XAUUSD price and dashboard calendar */
+.gold-price-value { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin: 0; }
+.gold-price-number { font: 700 21px Manrope, sans-serif; letter-spacing: -.6px; color: #f0e5bd; }
+.gold-price-unit { font: 600 9px 'DM Sans', sans-serif; letter-spacing: .3px; color: #a8a07f; }
+.gold-price-freshness { margin-left: auto; font-size: 7px; font-weight: 700; letter-spacing: .3px; border-radius: 4px; padding: 3px 6px; white-space: nowrap; }
+.gold-price-freshness.is-fresh { color: #7cd4a3; background: #16261f; border: 1px solid #274439; }
+.gold-price-freshness.is-stale { color: #d8c269; background: #27251a; border: 1px solid #40391f; }
+.gold-price-source { color: #8bd8ad; text-decoration: none; }
+.gold-price-source:hover { color: #b3ebcb; text-decoration: underline; }
+.gold-price-auto { color: #7d8a99; }
+.gold-price-refresh { margin-left: auto; border: 1px solid #2d3a48; background: #131c26; color: #aab6c4; border-radius: 5px; width: 24px; height: 22px; display: grid; place-items: center; padding: 0; }
+.gold-price-refresh:hover:not(:disabled) { color: #d2dbe6; background: #18232e; }
+.gold-price-refresh:disabled { opacity: .55; cursor: default; }
+.gold-price-error { margin-top: 3px; color: #d7a29c; font-size: 8px; line-height: 1.4; }
+.dash-calendar-panel { padding-bottom: 14px; }
+.dash-calendar-limitation { margin-bottom: 12px; padding: 10px; }
+.dash-calendar-limitation b { font-size: 9px; }
+.dash-calendar-limitation p { font-size: 8px; line-height: 1.5; }
+.dash-calendar-widget .calendar-widget-frame { height: 620px; }
+.dash-calendar-panel .calendar-context-note { margin-top: 11px; }
+@media (max-width: 720px) {
+  .dash-calendar-widget .calendar-widget-frame { height: 560px; }
+}

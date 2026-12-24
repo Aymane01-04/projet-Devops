@@ -1,6 +1,7 @@
 ﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { Logger } = require('@nestjs/common');
 const { PredictionWorker } = require('../dist/modules/predictions/prediction.worker.js');
 
 function setEnv(values) {
@@ -16,6 +17,31 @@ function setEnv(values) {
       else process.env[key] = value;
     }
   };
+}
+
+async function captureLog(fn) {
+  const original = Logger.prototype.log;
+  const messages = [];
+  Logger.prototype.log = (message) => {
+    messages.push(String(message));
+  };
+  try {
+    return { value: await fn(), messages };
+  } finally {
+    Logger.prototype.log = original;
+  }
+}
+
+function workerWith(generate, nowIso, options = {}) {
+  return new PredictionWorker({ run: async () => {} }, { generate }, {
+    enabled: true,
+    now: () => new Date(nowIso),
+    cutoffGraceSeconds: 0,
+    catchupDays: 0,
+    startupDelaySeconds: 0,
+    pollIntervalSeconds: 300,
+    ...options,
+  });
 }
 
 function stubTimers() {
@@ -60,7 +86,7 @@ test('disabled: no timers and no generation', async () => {
   try {
     const calls = [];
     const worker = new PredictionWorker({ run: async () => { throw new Error('should not run'); } }, {
-      generate: async (input) => { calls.push(input); return { predictions: [] }; },
+      generate: async (input) => { calls.push(input); return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { now: () => new Date('2026-01-05T10:00:00.000Z') });
     await worker.onModuleInit();
     await worker.runCycle('SCHEDULED');
@@ -83,7 +109,7 @@ test('env validation/bounds are clamped', async () => {
     PREDICTION_CATCHUP_DAYS: '99', // clamp to 7
   });
   try {
-    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [] }) }, {
+    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [], outcomes: ['INSERTED'] }) }, {
       now: () => new Date('2026-01-05T10:00:00.000Z'),
     });
     const s = worker.getStatus();
@@ -101,7 +127,7 @@ test('startup delay and polling schedule + cleanup', async () => {
   const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
   const timers = stubTimers();
   try {
-    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [] }) }, {
+    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [], outcomes: ['INSERTED'] }) }, {
       enabled: true,
       now: () => new Date('2026-01-05T10:00:00.000Z'),
       startupDelaySeconds: 10,
@@ -128,7 +154,7 @@ test('grace period exact boundary', async () => {
   try {
     const calls = [];
     const mk = (nowIso) => new PredictionWorker({ run: async () => {} }, {
-      generate: async (input) => { calls.push({ nowIso, ...input }); return { predictions: [] }; },
+      generate: async (input) => { calls.push({ nowIso, ...input }); return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { enabled: true, now: () => new Date(nowIso), cutoffGraceSeconds: 900, catchupDays: 0, startupDelaySeconds: 0, pollIntervalSeconds: 300 });
 
     // ASIAN cutoff 00:00Z, eligible at 00:15:00Z
@@ -147,7 +173,7 @@ test('weekends UTC ignored (Sat/Sun) including catchup', async () => {
   try {
     const calls = [];
     const worker = new PredictionWorker({ run: async () => {} }, {
-      generate: async (input) => { calls.push(input); return { predictions: [] }; },
+      generate: async (input) => { calls.push(input); return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { enabled: true, now: () => new Date('2026-01-04T12:00:00.000Z'), cutoffGraceSeconds: 0, catchupDays: 1, startupDelaySeconds: 0, pollIntervalSeconds: 300 }); // Sun, catchup includes Sat
     const batch = await worker.runCycle('SCHEDULED');
     assert.equal(calls.length, 0);
@@ -164,7 +190,7 @@ test('catchup limited to today and yesterday when catchupDays=1', async () => {
   try {
     const refs = [];
     const worker = new PredictionWorker({ run: async () => {} }, {
-      generate: async (input) => { refs.push(String(input.referenceDate)); return { predictions: [] }; },
+      generate: async (input) => { refs.push(String(input.referenceDate)); return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { enabled: true, now: () => new Date('2026-01-06T23:00:00.000Z'), cutoffGraceSeconds: 0, catchupDays: 1, startupDelaySeconds: 0, pollIntervalSeconds: 300 });
     const batch = await worker.runCycle('SCHEDULED');
     assert.deepEqual(batch.referenceDates, ['2026-01-05', '2026-01-06']);
@@ -181,7 +207,7 @@ test('inFlight prevents concurrent runCycle', async () => {
     const gate = new Promise((resolve) => { release = resolve; });
     let calls = 0;
     const worker = new PredictionWorker({ run: async () => {} }, {
-      generate: async () => { calls += 1; await gate; return { predictions: [] }; },
+      generate: async () => { calls += 1; await gate; return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { enabled: true, now: () => new Date('2026-01-05T09:30:00.000Z'), cutoffGraceSeconds: 900, catchupDays: 0, startupDelaySeconds: 0, pollIntervalSeconds: 300 });
     const p1 = worker.runCycle('SCHEDULED');
     const p2 = worker.runCycle('SCHEDULED');
@@ -203,7 +229,7 @@ test('graceful shutdown waits for active cycle', async () => {
     const gate = new Promise((resolve) => { release = resolve; });
     let finished = false;
     const worker = new PredictionWorker({ run: async () => {} }, {
-      generate: async () => { await gate; finished = true; return { predictions: [] }; },
+      generate: async () => { await gate; finished = true; return { predictions: [], outcomes: ['INSERTED'] }; },
     }, { enabled: true, now: () => new Date('2026-01-05T09:30:00.000Z'), cutoffGraceSeconds: 900, catchupDays: 0, startupDelaySeconds: 0, pollIntervalSeconds: 300 });
     const p = worker.runCycle('SCHEDULED');
     const shutdown = worker.onModuleDestroy();
@@ -217,23 +243,33 @@ test('graceful shutdown waits for active cycle', async () => {
   }
 });
 
-test('error on one session does not block others', async () => {
+test('error on one session does not block others and logs stay sanitized', async () => {
   const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
   try {
     const calls = [];
-    const worker = new PredictionWorker({ run: async () => {} }, {
-      generate: async (input) => {
-        calls.push(input.sessions[0]);
-        if (input.sessions[0] === 'ASIAN') throw new Error('boom');
-        return { predictions: [] };
-      },
-    }, { enabled: true, now: () => new Date('2026-01-05T23:00:00.000Z'), cutoffGraceSeconds: 0, catchupDays: 0, startupDelaySeconds: 0, pollIntervalSeconds: 300 });
-    const batch = await worker.runCycle('SCHEDULED');
+    const worker = workerWith(async (input) => {
+      calls.push(input.sessions[0]);
+      if (input.sessions[0] === 'ASIAN') {
+        throw new Error('apiKey=fake-secret https://example.com/boom');
+      }
+      return { predictions: [], outcomes: ['INSERTED'] };
+    }, '2026-01-05T23:00:00.000Z');
+    const { value: batch, messages } = await captureLog(() => worker.runCycle('SCHEDULED'));
     assert.deepEqual(calls, ['ASIAN', 'LONDON', 'NEW_YORK']);
+    assert.equal(batch.inserted, 2);
+    assert.equal(batch.reused, 0);
+    assert.equal(batch.skipped, 0);
     assert.equal(batch.errors, 1);
+    assert.equal(batch.processed, 3);
     assert.equal(batch.generated, 2);
-    assert.ok(batch.details.find((d) => d.session === 'ASIAN' && d.status === 'ERROR'));
-    assert.ok(batch.details.find((d) => d.session === 'LONDON' && d.status === 'GENERATED'));
+    assert.equal(batch.details.find((d) => d.session === 'ASIAN').outcome, 'ERROR');
+    assert.equal(batch.details.find((d) => d.session === 'ASIAN').error, 'generation_failed');
+    assert.equal(batch.details.find((d) => d.session === 'LONDON').outcome, 'INSERTED');
+    const joined = messages.join('\n');
+    assert.equal(joined.includes('fake-secret'), false);
+    assert.equal(joined.includes('https://'), false);
+    assert.equal(joined.includes('Error:'), false);
+    assert.ok(messages.some((m) => m.includes('"summary":"inserted=2 reused=0 skipped=0 errors=1 processed=3"')));
   } finally {
     restoreEnv();
   }
@@ -242,7 +278,7 @@ test('error on one session does not block others', async () => {
 test('getStatus reflects config and lastBatch; no Gemini/AI dependency', async () => {
   const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
   try {
-    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [] }) }, {
+    const worker = new PredictionWorker({ run: async () => {} }, { generate: async () => ({ predictions: [], outcomes: ['INSERTED'] }) }, {
       enabled: true,
       now: () => new Date('2026-01-05T10:00:00.000Z'),
       cutoffGraceSeconds: 900,
@@ -261,6 +297,79 @@ test('getStatus reflects config and lastBatch; no Gemini/AI dependency', async (
     const after = worker.getStatus();
     assert.ok(after.lastBatch);
     assert.equal(after.lastBatch.event, 'prediction.worker.batch');
+  } finally {
+    restoreEnv();
+  }
+});
+
+test('batch reports three INSERTED outcomes', async () => {
+  const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
+  try {
+    const worker = workerWith(async () => ({ predictions: [], outcomes: ['INSERTED'] }), '2026-01-05T23:00:00.000Z');
+    const { value: batch, messages } = await captureLog(() => worker.runCycle('SCHEDULED'));
+    assert.equal(batch.inserted, 3);
+    assert.equal(batch.reused, 0);
+    assert.equal(batch.skipped, 0);
+    assert.equal(batch.errors, 0);
+    assert.equal(batch.processed, 3);
+    assert.equal(batch.generated, 3);
+    assert.deepEqual(batch.details.map((d) => d.outcome), ['INSERTED', 'INSERTED', 'INSERTED']);
+    assert.ok(messages.some((m) => m.includes('"summary":"inserted=3 reused=0 skipped=0 errors=0 processed=3"')));
+  } finally {
+    restoreEnv();
+  }
+});
+
+test('batch reports three REUSED outcomes', async () => {
+  const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
+  try {
+    const worker = workerWith(async () => ({ predictions: [], outcomes: ['REUSED'] }), '2026-01-05T23:00:00.000Z');
+    const { value: batch, messages } = await captureLog(() => worker.runCycle('SCHEDULED'));
+    assert.equal(batch.inserted, 0);
+    assert.equal(batch.reused, 3);
+    assert.equal(batch.skipped, 0);
+    assert.equal(batch.errors, 0);
+    assert.equal(batch.processed, 3);
+    assert.equal(batch.generated, 3);
+    assert.deepEqual(batch.details.map((d) => d.outcome), ['REUSED', 'REUSED', 'REUSED']);
+    assert.ok(messages.some((m) => m.includes('"summary":"inserted=0 reused=3 skipped=0 errors=0 processed=3"')));
+  } finally {
+    restoreEnv();
+  }
+});
+
+test('batch reports mixed INSERTED, REUSED and SKIPPED outcomes', async () => {
+  const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
+  try {
+    const worker = workerWith(async (input) => ({
+      predictions: [],
+      outcomes: [input.sessions[0] === 'ASIAN' ? 'INSERTED' : 'REUSED'],
+    }), '2026-01-05T09:30:00.000Z', { cutoffGraceSeconds: 900 });
+    const { value: batch, messages } = await captureLog(() => worker.runCycle('SCHEDULED'));
+    assert.equal(batch.inserted, 1);
+    assert.equal(batch.reused, 1);
+    assert.equal(batch.skipped, 1);
+    assert.equal(batch.errors, 0);
+    assert.equal(batch.processed, 3);
+    assert.equal(batch.generated, 2);
+    assert.deepEqual(batch.details.map((d) => d.outcome), ['INSERTED', 'REUSED', 'SKIPPED']);
+    assert.equal(batch.details[2].reason, 'cutoff_not_reached');
+    assert.ok(messages.some((m) => m.includes('"summary":"inserted=1 reused=1 skipped=1 errors=0 processed=3"')));
+  } finally {
+    restoreEnv();
+  }
+});
+
+test('missing persistence outcome is treated as ERROR without assuming insertion', async () => {
+  const restoreEnv = setEnv({ PREDICTION_WORKER_ENABLED: 'true' });
+  try {
+    const worker = workerWith(async () => ({ predictions: [] }), '2026-01-05T23:00:00.000Z');
+    const batch = await worker.runCycle('SCHEDULED');
+    assert.equal(batch.inserted, 0);
+    assert.equal(batch.reused, 0);
+    assert.equal(batch.errors, 3);
+    assert.equal(batch.generated, 0);
+    assert.ok(batch.details.every((d) => d.outcome === 'ERROR' && d.error === 'outcome_unavailable'));
   } finally {
     restoreEnv();
   }
