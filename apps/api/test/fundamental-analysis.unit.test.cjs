@@ -358,6 +358,42 @@ test('AiAnalysisClient conserve les codes HTTP utiles du service AI', async () =
   );
 });
 
+test('AiAnalysisClient privilégie le statut canonique du service AI pour les erreurs fournisseur', async () => {
+  const cases = [
+    [502, 'PROVIDER_ERROR', true, { status: 'PROVIDER_ERROR', error_code: 'UNAVAILABLE' }],
+    [502, 'PROVIDER_ERROR', true, { status: 'PROVIDER_ERROR', error_code: 'INTERNAL' }],
+    [429, 'RATE_LIMITED', true, { status: 'RATE_LIMITED', error_code: 'RESOURCE_EXHAUSTED' }],
+    [502, 'AUTH_ERROR', false, { status: 'AUTH_ERROR', error_code: 'UNAUTHENTICATED' }],
+    [502, 'MODEL_NOT_FOUND', false, { status: 'MODEL_NOT_FOUND', error_code: 'NOT_FOUND' }],
+    [422, 'INVALID_REQUEST', false, { status: 'INVALID_REQUEST', error_code: 'INVALID_ARGUMENT' }],
+    [422, 'INVALID_ARGUMENT', false, { status: 'FUTURE_UNKNOWN_STATUS', error_code: 'INVALID_ARGUMENT' }],
+  ];
+
+  for (const [httpStatus, expectedCode, expectedRetryable, payload] of cases) {
+    const client = createClient(jsonFetch(payload, httpStatus));
+    await assert.rejects(
+      () =>
+        client.analyze(articleInput(), {
+          articleId: ARTICLE_ID,
+          model: MODEL,
+          promptVersion: FUNDAMENTAL_PROMPT_VERSION,
+        }),
+      (error) => error instanceof AiAnalysisError && error.code === expectedCode,
+    );
+    assert.equal(isRetryableAnalysisError(expectedCode), expectedRetryable);
+  }
+
+  assert.equal(
+    computeRetryAt({
+      errorCode: 'PROVIDER_ERROR',
+      attemptCount: 1,
+      maxAttempts: 3,
+      now: new Date('2026-12-24T12:00:00.000Z'),
+    }),
+    '2026-12-24T12:01:00.000Z',
+  );
+});
+
 test('AiAnalysisClient refuse les réponses invalides ou incohérentes', async () => {
   const base = aiResponse();
   const invalidCases = [

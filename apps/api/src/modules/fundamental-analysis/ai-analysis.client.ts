@@ -162,6 +162,26 @@ function sanitizeErrorCode(value: unknown): string | null {
   return /^[A-Z0-9_]{1,48}$/.test(code) ? code : null;
 }
 
+const CANONICAL_AI_ERROR_STATUSES = new Set([
+  'NOT_CONFIGURED',
+  'AUTH_ERROR',
+  'RATE_LIMITED',
+  'TIMEOUT',
+  'NETWORK_ERROR',
+  'INVALID_REQUEST',
+  'MODEL_NOT_FOUND',
+  'PROVIDER_ERROR',
+  'UNKNOWN_ERROR',
+  'EMPTY_RESPONSE',
+  'INVALID_MODEL_OUTPUT',
+  'INTERNAL_ERROR',
+]);
+
+function canonicalErrorStatus(value: unknown): string | null {
+  const code = sanitizeErrorCode(value);
+  return code && CANONICAL_AI_ERROR_STATUSES.has(code) ? code : null;
+}
+
 function httpCodeForStatus(status: number): string {
   if (status === 401 || status === 403) return 'AUTH_ERROR';
   if (status === 404) return 'MODEL_NOT_FOUND';
@@ -334,8 +354,9 @@ export class AiAnalysisClient {
       }
 
       if (!response.ok) {
+        const statusCode = isRecord(parsed) ? canonicalErrorStatus(parsed.status) : null;
         const bodyCode = isRecord(parsed) ? sanitizeErrorCode(parsed.error_code) : null;
-        const code = bodyCode ?? httpCodeForStatus(response.status);
+        const code = statusCode ?? bodyCode ?? httpCodeForStatus(response.status);
         throw new AiAnalysisError(code, safeMessageForCode(code), response.status, elapsed);
       }
 
