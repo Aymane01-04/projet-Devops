@@ -1,0 +1,180 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: marketsense-config
+data:
+  PORT: "3000"
+  WEB_ORIGIN: "https://marketsense.example.com"
+  AI_SERVICE_URL: "http://ai:8000"
+  NEWS_SYNC_INTERVAL_MINUTES: "30"
+  PREDICTION_WORKER_ENABLED: "true"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres-data }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 8Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 70, fsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ name: postgres, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: marketsense }
+            - { name: POSTGRES_USER, value: marketsense }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: DB_PASSWORD } } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data, subPath: pgdata }]
+          readinessProbe: { exec: { command: [pg_isready, -U, marketsense, -d, marketsense] }, periodSeconds: 10 }
+          livenessProbe: { exec: { command: [pg_isready, -U, marketsense, -d, marketsense] }, periodSeconds: 20 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 1, memory: 1Gi } }
+      volumes: [{ name: data, persistentVolumeClaim: { claimName: postgres-data } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec:
+  selector: { app: postgres }
+  ports: [{ name: postgres, port: 5432, targetPort: postgres }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api }
+  template:
+    metadata:
+      labels: { app: api }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/path: /api/metrics, prometheus.io/port: "3000" }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: api
+          image: marketsense-api:latest
+          ports: [{ name: http, containerPort: 3000 }]
+          envFrom: [{ configMapRef: { name: marketsense-config } }]
+          env:
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: DB_PASSWORD } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: JWT_SECRET } } }
+            - { name: AI_INTERNAL_TOKEN, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: AI_INTERNAL_TOKEN } } }
+            - { name: DATABASE_URL, value: "postgres://marketsense:$(DB_PASSWORD)@postgres:5432/marketsense" }
+          readinessProbe: { httpGet: { path: /api/health, port: http }, initialDelaySeconds: 10, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /api/health, port: http }, initialDelaySeconds: 20, periodSeconds: 20 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 1, memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api, labels: { app: api } }
+spec:
+  selector: { app: api }
+  ports: [{ name: http, port: 3000, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ai }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: ai } }
+  template:
+    metadata: { labels: { app: ai } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: ai
+          image: marketsense-ai:latest
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - { name: AI_INTERNAL_TOKEN, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: AI_INTERNAL_TOKEN } } }
+            - { name: GEMINI_API_KEY, valueFrom: { secretKeyRef: { name: marketsense-secrets, key: GEMINI_API_KEY } } }
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 20 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 1, memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ai }
+spec:
+  selector: { app: ai }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: web
+          image: marketsense-web:latest
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /, port: http }, periodSeconds: 20 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web }
+spec:
+  selector: { app: web }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: marketsense, annotations: { nginx.ingress.kubernetes.io/ssl-redirect: "true" } }
+spec:
+  ingressClassName: nginx
+  tls: [{ hosts: [marketsense.example.com], secretName: marketsense-tls }]
+  rules:
+    - host: marketsense.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: web, port: { number: 80 } } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: api }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: ai }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: ai }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: web }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]

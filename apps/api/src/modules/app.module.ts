@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module';
 import { HealthController } from './health.controller';
+import { MetricsController } from './metrics.controller';
 import { AuthModule } from './auth/auth.module';
 import { FundamentalAnalysisModule } from './fundamental-analysis/fundamental-analysis.module';
 import { MarketPriceModule } from './market-price/market-price.module';
@@ -16,6 +17,6 @@ import { PredictionsModule } from './predictions/predictions.module';
     FundamentalAnalysisModule,
     PredictionsModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, MetricsController],
 })
 export class AppModule {}

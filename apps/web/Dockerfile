@@ -3,11 +3,11 @@ WORKDIR /workspace
 COPY package.json ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/api/package.json ./apps/api/package.json
-RUN npm install --workspace @marketsense/web
+RUN npm ci --workspace @marketsense/web
 COPY apps/web ./apps/web
 RUN npm run build --workspace @marketsense/web
 
-FROM nginx:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/apps/web/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 8080
