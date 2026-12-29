@@ -43,6 +43,8 @@ jobs:
       - run: npm run build --workspace @marketsense/api
       - run: npm test --workspace @marketsense/api
       - run: npm run typecheck --workspace @marketsense/web
+      - name: Restore Linux optional bundler dependency omitted by npm lockfile
+        run: npm install --no-save @rolldown/binding-linux-x64-gnu@1.3.4
       - run: npm test --workspace @marketsense/web
       - run: npm run build --workspace @marketsense/web
       - run: pip install -r apps/ai/requirements.txt pytest pytest-cov

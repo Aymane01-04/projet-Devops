@@ -4,6 +4,7 @@ COPY package.json ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/api/package.json ./apps/api/package.json
 RUN npm ci --workspace @marketsense/web
+RUN npm install --no-save @rolldown/binding-linux-x64-musl@1.3.4
 COPY apps/web ./apps/web
 RUN npm run build --workspace @marketsense/web
 
