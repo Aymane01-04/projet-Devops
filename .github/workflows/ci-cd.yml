@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - name: Scan published images
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/${{ steps.registry.outputs.owner }}/marketsense-api:${{ github.sha }}
           format: table
@@ -87,7 +87,7 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL
       - name: Scan web image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/${{ steps.registry.outputs.owner }}/marketsense-web:${{ github.sha }}
           format: table
@@ -95,7 +95,7 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL
       - name: Scan AI image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ghcr.io/${{ steps.registry.outputs.owner }}/marketsense-ai:${{ github.sha }}
           format: table
@@ -103,7 +103,7 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL
       - name: Scan dependencies and secrets
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
