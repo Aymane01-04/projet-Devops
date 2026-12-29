@@ -9,7 +9,7 @@ RUN npm install --no-save @rolldown/binding-linux-x64-musl@1.3.4 lightningcss-li
 COPY apps/web ./apps/web
 RUN npm run build --workspace @marketsense/web
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginx/nginx-unprivileged:1.31.11-alpine3.24-slim
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
