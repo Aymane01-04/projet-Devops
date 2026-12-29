@@ -1,6 +1,7 @@
 FROM node:22-alpine AS build
 WORKDIR /workspace
 COPY package.json ./
+COPY package-lock.json ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/api/package.json ./apps/api/package.json
 RUN npm ci --workspace @marketsense/web
