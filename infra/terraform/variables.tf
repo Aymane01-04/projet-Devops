@@ -20,9 +20,9 @@ variable "cluster_name" {
 }
 
 variable "node_vm_size" {
-  description = "Small node VM; confirm availability and subscription quota in the selected region."
+  description = "AKS system node VM; the Azure for Students subscription may need a quota increase."
   type        = string
-  default     = "Standard_B2s"
+  default     = "Standard_D2as_v5"
 }
 
 variable "node_count" {
