@@ -13,7 +13,7 @@ flowchart LR
   Registry --> Stage[Namespace recette]
   Stage --> Approval[Approbation environnement GitHub]
   Approval --> Prod[Namespace production]
-  Terraform[Terraform: VPC, EKS, node group] --> Stage
+  Terraform[Terraform: Azure Resource Group, AKS, node pool] --> Stage
   Terraform --> Prod
   Stage --> Metrics[Prometheus, Grafana, Alertmanager]
   Prod --> Metrics
@@ -26,7 +26,7 @@ flowchart LR
 | Gestion du code | GitHub | Dépôt, pull requests et Actions |
 | CI/CD | GitHub Actions | Pipelines versionnés dans le dépôt |
 | Conteneurs | Docker / GHCR | Images taguées par commit |
-| Orchestration | Kubernetes / EKS | Déploiements, services, ingress, HPA |
+| Orchestration | Azure Kubernetes Service (AKS) | Déploiements, services, ingress, HPA |
 | IaC | Terraform + Ansible | Création du cluster et configuration d'hôtes |
 | Monitoring | Prometheus + Grafana + Alertmanager | Collecte, visualisation et règles d'alerte |
 

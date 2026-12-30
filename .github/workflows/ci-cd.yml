@@ -117,13 +117,24 @@ jobs:
     if: github.ref == 'refs/heads/develop' && vars.DEPLOY_STAGING == 'true'
     runs-on: ubuntu-latest
     environment: staging
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-kubectl@v4
-      - name: Configure cluster access
-        env:
-          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
-        run: mkdir -p "$HOME/.kube" && printf '%s' "$KUBECONFIG_B64" | base64 -d > "$HOME/.kube/config"
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Select staging AKS cluster
+        uses: azure/aks-set-context@v5
+        with:
+          resource-group: ${{ vars.AZURE_RESOURCE_GROUP }}
+          cluster-name: ${{ vars.AZURE_AKS_CLUSTER_NAME }}
+          use-kubelogin: true
       - run: kubectl apply -k k8s/overlays/staging
       - name: Create runtime secrets
         env:
@@ -155,13 +166,24 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.DEPLOY_PRODUCTION == 'true'
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-kubectl@v4
-      - name: Configure cluster access
-        env:
-          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
-        run: mkdir -p "$HOME/.kube" && printf '%s' "$KUBECONFIG_B64" | base64 -d > "$HOME/.kube/config"
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Select production AKS cluster
+        uses: azure/aks-set-context@v5
+        with:
+          resource-group: ${{ vars.AZURE_RESOURCE_GROUP }}
+          cluster-name: ${{ vars.AZURE_AKS_CLUSTER_NAME }}
+          use-kubelogin: true
       - run: kubectl apply -k k8s/overlays/production
       - name: Create runtime secrets
         env:

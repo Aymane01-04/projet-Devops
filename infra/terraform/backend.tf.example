@@ -1,9 +1,9 @@
 terraform {
-  backend "s3" {
-    bucket       = "replace-with-a-private-versioned-state-bucket"
-    key          = "marketsense/devops/terraform.tfstate"
-    region       = "eu-west-1"
-    encrypt      = true
-    use_lockfile = true
+  backend "azurerm" {
+    resource_group_name  = "replace-with-state-resource-group"
+    storage_account_name = "replacewithstatestorage"
+    container_name       = "tfstate"
+    key                  = "marketsense/devops/terraform.tfstate"
+    use_azuread_auth     = true
   }
 }

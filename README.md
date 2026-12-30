@@ -33,7 +33,7 @@ Le déclenchement manuel `POST /api/news/:id/analyze` reste protégé par JWT et
 
 ## Livraison DevOps (projet EMSI)
 
-La chaîne est préparée avec GitHub Actions, GHCR, Docker, Terraform, Ansible et Kubernetes. Les pushes/MR lancent build et tests; les pushes construisent des images taguées par SHA, les scannent avec Trivy et les publient dans GHCR. Les déploiements Kubernetes restent désactivés par défaut: activer la variable GitHub `DEPLOY_STAGING=true` sur `develop` ou `DEPLOY_PRODUCTION=true` sur `main` après avoir configuré les secrets et l'accès au cluster. La production peut aussi demander une approbation via la protection de l'environnement GitHub `production`. Le rollback automatique est lancé si le rollout de production échoue.
+La chaîne est préparée avec GitHub Actions, GHCR, Docker, Terraform, Ansible et Kubernetes. Les pushes/MR lancent build et tests; les pushes construisent des images taguées par SHA, les scannent avec Trivy et les publient dans GHCR. Les déploiements vers Azure AKS restent désactivés par défaut: activer `DEPLOY_STAGING=true` sur `develop` ou `DEPLOY_PRODUCTION=true` sur `main` après avoir configuré Azure OIDC et les secrets runtime. La production peut aussi demander une approbation via la protection de l'environnement GitHub `production`. Le rollback automatique est lancé si le rollout de production échoue.
 
 ### Démarrage local
 
@@ -41,20 +41,20 @@ La chaîne est préparée avec GitHub Actions, GHCR, Docker, Terraform, Ansible 
 docker compose up -d --build
 ```
 
-### Cloud AWS et Kubernetes
+### Azure AKS et déploiement
 
-1. Installer Terraform, AWS CLI, kubectl et Ansible; configurer l'accès AWS avec un profil local. Ne mets jamais de clé AWS dans Git.
-2. Dans `infra/terraform`, passe ton CIDR public (IP/32) autorisé à joindre l'API Kubernetes : `terraform plan -var='cluster_admin_cidrs=["TON_IP/32"]'`, puis `terraform apply` avec la même variable. Le cluster EKS créé est payant (notamment les nœuds et le NAT); `terraform destroy` supprime les ressources et les données associées.
-3. Configurer kubectl avec la commande affichée par Terraform. Créer les namespaces `development`, `staging` et `production` avec les overlays dans `k8s/overlays`.
-4. Les déploiements demandent un Ingress NGINX, une classe de stockage CSI, `metrics-server`, un nom DNS et un certificat TLS. Remplacer `marketsense.example.com` dans l'Ingress et `WEB_ORIGIN` par ton domaine.
-5. Dans GitHub, rendre les paquets GHCR publics ou configurer un `imagePullSecret` dans chaque namespace. Ajouter les secrets d'environnement `KUBECONFIG` (base64 du kubeconfig), `DB_PASSWORD`, `JWT_SECRET`, `AI_INTERNAL_TOKEN` et `GRAFANA_ADMIN_PASSWORD`. `GEMINI_API_KEY` est facultatif. Après avoir validé le cluster et les secrets, ajouter la variable de dépôt `DEPLOY_STAGING=true` ou `DEPLOY_PRODUCTION=true` selon l'environnement à activer. Protéger l'environnement `production` par approbation manuelle.
-6. L'overlay de chaque namespace déploie l'application, PostgreSQL avec PVC, HPA, Prometheus, Grafana et Alertmanager. Les secrets sont injectés par GitHub Actions et ne sont pas stockés dans les manifests.
+1. Installer Terraform, Azure CLI, kubectl et Ansible. Se connecter avec `az login`, puis lancer `terraform init`, `terraform plan -var='azure_subscription_id=ID_DE_LA_SOUSCRIPTION'` et `terraform apply` dans `infra/terraform`. Le cluster utilise le tier AKS Free, mais les VM des nœuds et le stockage/réseau restent facturés. `terraform destroy` supprime les ressources du cluster.
+2. Pour un état Terraform distant, créer un Storage Account et un container privé, copier `backend.tf.example` vers `backend.tf`, remplacer les valeurs d'exemple puis `terraform init -reconfigure`. Ne commite pas `backend.tf`.
+3. Pour GitHub Actions, créer une application Microsoft Entra et un credential fédéré OIDC pour ce dépôt. Le sujet doit correspondre à l'environnement GitHub qui déploie (`repo:Aymane01-04/projet-Devops:environment:staging` ou `repo:Aymane01-04/projet-Devops:environment:production`). Accorder à cette application les rôles Azure `Azure Kubernetes Service Cluster User Role` et `Azure Kubernetes Service RBAC Admin` sur le cluster.
+4. Dans les variables GitHub Actions (ou celles des environnements), définir `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` et `AZURE_AKS_CLUSTER_NAME`. Aucun secret kubeconfig ni mot de passe Azure n'est nécessaire avec OIDC.
+5. Définir les secrets d'environnement `DB_PASSWORD`, `JWT_SECRET`, `AI_INTERNAL_TOKEN` et `GRAFANA_ADMIN_PASSWORD`; `GEMINI_API_KEY` est facultatif. Publier GHCR en public ou ajouter un `imagePullSecret` dans les namespaces `staging` et `production`.
+6. Activer `DEPLOY_STAGING=true` ou `DEPLOY_PRODUCTION=true` comme variable de dépôt, puis protéger l'environnement `production` avec une approbation manuelle.
+7. Les déploiements demandent un Ingress NGINX, une classe de stockage CSI, `metrics-server`, un nom DNS et un certificat TLS. Remplacer `marketsense.example.com` dans l'Ingress et `WEB_ORIGIN` par ton domaine.
 
-L'infrastructure EKS est décrite par Terraform. L'état Terraform local est le défaut; pour un état distant verrouillé, créer d'abord un bucket S3 privé avec versioning, copier `infra/terraform/backend.tf.example` vers `backend.tf`, puis faire `terraform init`. Le playbook Ansible `infra/ansible/site.yml` configure un inventaire Linux fourni par l'opérateur; les nœuds managés d'EKS sont privés et ne sont pas administrés directement par Ansible. Pour une exécution Ansible réelle, il faut un inventaire accessible depuis un hôte dans le VPC.
-
+L'infrastructure AKS est décrite par Terraform. Le fichier backend Azure d'exemple montre un stockage d'état distant avec authentification Microsoft Entra. Le playbook Ansible `infra/ansible/site.yml` configure un inventaire Linux fourni par l'opérateur; les nœuds managés d'AKS ne sont pas administrés directement par Ansible.
 ### Secrets et limites
 
-`k8s/base/workloads.yaml` utilise PostgreSQL avec stockage PVC pour une démonstration. Pour une production réelle, remplace-le par une base managée avec sauvegardes, haute disponibilité et secrets via AWS Secrets Manager/External Secrets. Le monitor inclut trois règles d'alerte CPU, mémoire et indisponibilité; la notification email/Slack doit être configurée dans Alertmanager avant qu'une alerte puisse contacter quelqu'un. Les manifests de monitoring démontrent Prometheus/Grafana/Alertmanager; ils ne garantissent pas à eux seuls les objectifs 99,5 % et 300 ms: il faut mesurer une charge réelle et tester au moins trois alertes en démo.
+`k8s/base/workloads.yaml` utilise PostgreSQL avec stockage PVC pour une démonstration. Pour une production réelle, remplace-le par une base managée avec sauvegardes, haute disponibilité et secrets via Azure Key Vault/External Secrets. Le monitor inclut trois règles d'alerte CPU, mémoire et indisponibilité; la notification email/Slack doit être configurée dans Alertmanager avant qu'une alerte puisse contacter quelqu'un. Les manifests de monitoring démontrent Prometheus/Grafana/Alertmanager; ils ne garantissent pas à eux seuls les objectifs 99,5 % et 300 ms: il faut mesurer une charge réelle et tester au moins trois alertes en démo.
 
 ### Ansible et validation
 

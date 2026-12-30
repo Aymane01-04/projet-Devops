@@ -1,21 +1,31 @@
-variable "aws_region" {
-  description = "AWS region for the student cluster."
+variable "azure_subscription_id" {
+  description = "Azure subscription ID used by Terraform."
   type        = string
-  default     = "eu-west-1"
+}
+
+variable "azure_location" {
+  description = "Azure region for the AKS cluster."
+  type        = string
+  default     = "westeurope"
+}
+
+variable "resource_group_name" {
+  type    = string
+  default = "rg-marketsense-devops"
 }
 
 variable "cluster_name" {
   type    = string
-  default = "marketsense-devops"
+  default = "aks-marketsense-devops"
 }
 
-variable "node_instance_type" {
-  description = "Choose an affordable instance supported by the selected region."
+variable "node_vm_size" {
+  description = "Small node VM; confirm availability and subscription quota in the selected region."
   type        = string
-  default     = "t3.small"
+  default     = "Standard_B2s"
 }
 
-variable "cluster_admin_cidrs" {
-  description = "Public IP CIDRs allowed to reach the EKS Kubernetes API, for example [\"198.51.100.10/32\"]."
-  type        = list(string)
+variable "node_count" {
+  type    = number
+  default = 1
 }

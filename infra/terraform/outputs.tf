@@ -1,5 +1,6 @@
-output "cluster_name" { value = module.eks.cluster_name }
-output "region" { value = var.aws_region }
+output "resource_group_name" { value = azurerm_resource_group.main.name }
+output "cluster_name" { value = azurerm_kubernetes_cluster.main.name }
+output "azure_location" { value = var.azure_location }
 output "configure_kubectl" {
-  value = "aws eks update-kubeconfig --region ${var.aws_region} --name ${module.eks.cluster_name}"
+  value = "az aks get-credentials --resource-group ${azurerm_resource_group.main.name} --name ${azurerm_kubernetes_cluster.main.name}"
 }
